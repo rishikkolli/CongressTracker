@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta http-equiv="refresh" content="0; url=home.html">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Congress Tracker — Redirecting to Home</title>
+    <link rel="stylesheet" href="styles.css" />
+    <script>location.replace('home.html');</script>
+  </head>
+  <body>
+    <header class="topnav">
+      <div class="brand"><a href="home.html">Congress Tracker</a></div>
+      <nav class="navlinks"><a href="home.html">Home</a></nav>
+    </header>
+    <main style="max-width:900px;margin:40px auto;padding:24px;">
+      <p>Redirecting to the app home page. If you are not redirected, <a href="home.html">click here</a>.</p>
+    </main>
+  </body>
+</html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Congress.gov — Recent Bills</title>
+    <link rel="stylesheet" href="styles.css" />
+    <!-- Load React & ReactDOM from CDN for a zero-build demo -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+
+    <script>
+      const e = React.createElement;
+
+      function App() {
+        const [bills, setBills] = React.useState([]);
+        const [loading, setLoading] = React.useState(false);
+        const [error, setError] = React.useState(null);
+    // Embedded API key (provided by user). WARNING: embedding keys in source is insecure.
+  const API_KEY = 'DURgYILGKmTApNBt7Rs9Jimet4ksqPPeK9UP0RWm';
+  const [apiKey] = React.useState(API_KEY);
+
+  // Advanced search state
+    const [keyword, setKeyword] = React.useState('');
+    const [fromDate, setFromDate] = React.useState('');
+    const [toDate, setToDate] = React.useState('');
+    const [status, setStatus] = React.useState('');
+  const [filters, setFilters] = React.useState({});
+
+  // Congress and Type filter options
+  const CONGRESS_OPTIONS = [118, 117, 116, 115, 114];
+  const TYPE_OPTIONS = ['hr','s','hjres','sjres','hconres','sconres','hres','sres'];
+
+  const [selectedCongress, setSelectedCongress] = React.useState([]);
+  const [selectedTypes, setSelectedTypes] = React.useState([]);
+
+  function toggleCongress(num) {
+    setSelectedCongress(prev => prev.includes(num) ? prev.filter(x=>x!==num) : [...prev, num]);
+  }
+
+  function toggleType(t) {
+    setSelectedTypes(prev => prev.includes(t) ? prev.filter(x=>x!==t) : [...prev, t]);
+  }
+
+        React.useEffect(() => {
+          if (!apiKey) return;
+          setLoading(true);
+          setError(null);
+          // Build common query params
+          const baseParams = new URLSearchParams();
+          baseParams.set('api_key', apiKey);
+          baseParams.set('limit', '25');
+          if (keyword) baseParams.set('q', keyword);
+          if (fromDate) baseParams.set('fromDateTime', `${fromDate}T00:00:00Z`);
+          if (toDate) baseParams.set('toDateTime', `${toDate}T23:59:59Z`);
+          if (status) baseParams.set('status', status);
+
+          // Determine which endpoints to call.
+          const requests = [];
+
+          if (selectedCongress.length > 0) {
+            // For each selected congress, call either the congress-level endpoint or type-specific endpoints
+            selectedCongress.forEach(cong => {
+              if (selectedTypes.length > 0) {
+                selectedTypes.forEach(t => {
+                  const params = new URLSearchParams(baseParams);
+                  const url = `https://api.congress.gov/v3/bill/${cong}/${t}?${params.toString()}`;
+                  requests.push(fetch(url).then(r => r.json()));
+                });
+              } else {
+                const params = new URLSearchParams(baseParams);
+                const url = `https://api.congress.gov/v3/bill/${cong}?${params.toString()}`;
+                requests.push(fetch(url).then(r => r.json()));
+              }
+            });
+          } else {
+            // No congress selected: call list-level once and filter by type client-side if needed
+            const params = new URLSearchParams(baseParams);
+            const url = `https://api.congress.gov/v3/bill?${params.toString()}`;
+            requests.push(fetch(url).then(r => r.json()));
+          }
+
+          Promise.all(requests)
+            .then(results => {
+              // Merge results (each result may have {bills: [...]}) and dedupe by congress+type+number
+              const map = new Map();
+              results.forEach(data => {
+                const arr = (data && data.bills) || (data && data.data) || [];
+                arr.forEach(b => {
+                  const key = `${b.congress || ''}-${b.type || ''}-${b.number || ''}`;
+                  if (!map.has(key)) {
+                    map.set(key, b);
+                  }
+                });
+              });
+
+              let merged = Array.from(map.values());
+              // If no congress selected but types were chosen, filter client-side by type
+              if (selectedCongress.length === 0 && selectedTypes.length > 0) {
+                merged = merged.filter(b => selectedTypes.includes((b.type||'').toLowerCase()));
+              }
+
+              setBills(merged);
+            })
+            .catch(err => setError(err.message || String(err)))
+            .finally(() => setLoading(false));
+  }, [apiKey, filters]);
+
+        return e('div', {className: 'container'},
+          e('h1', null, 'Congress.gov — Recent Bills'),
+
+          e('div', {className: 'controls'},
+            e('div', {className: 'info'}, 'Using embedded API key (for development).')
+          ),
+
+          // Advanced search form
+          e('form', {className: 'controls advanced', onSubmit: (ev) => { ev.preventDefault(); /* triggers effect via state change */ setLoading(true); setError(null); /* trigger fetch by updating a key state */ setFilters(f => ({...f, tick: (f.tick||0)+1})); }},
+            e('div', {className: 'col'},
+              e('input', {type: 'text', placeholder: 'Keyword (search text)', value: keyword, onChange: (ev) => setKeyword(ev.target.value), className: 'apikey'}),
+              e('div', {className: 'date-row'},
+                e('input', {type: 'date', value: fromDate, onChange: (ev) => setFromDate(ev.target.value)}),
+                e('input', {type: 'date', value: toDate, onChange: (ev) => setToDate(ev.target.value)})
+              ),
+              e('select', {value: status, onChange: (ev) => setStatus(ev.target.value)},
+                e('option', {value: ''}, 'All Statuses'),
+                e('option', {value: 'introduced'}, 'Introduced'),
+                e('option', {value: 'passed'}, 'Passed'),
+                e('option', {value: 'enacted'}, 'Enacted')
+              ),
+              e('button', {type: 'submit'}, 'Search')
+            ),
+
+            e('div', {className: 'col checkgroups'},
+              e('div', {className: 'group'},
+                e('strong', null, 'Congress'),
+                CONGRESS_OPTIONS.map(c => e('label', {key:c, className:'checkbox'},
+                  e('input', {type:'checkbox', checked: selectedCongress.includes(c), onChange: ()=> toggleCongress(c)}),
+                  ` ${c}`
+                ))
+              ),
+
+              e('div', {className: 'group'},
+                e('strong', null, 'Bill Type'),
+                TYPE_OPTIONS.map(t => e('label', {key:t, className:'checkbox'},
+                  e('input', {type:'checkbox', checked: selectedTypes.includes(t), onChange: ()=> toggleType(t)}),
+                  ` ${t}`
+                ))
+              )
+            )
+          ),
+
+          loading && e('div', {className: 'info'}, 'Loading...'),
+          error && e('div', {className: 'error'}, error),
+
+          e(BillsTable, {bills})
+        );
+      }
+
+      function BillsTable({bills}) {
+        if (!bills || bills.length === 0) {
+          return React.createElement('div', {className:'info'}, 'No bills to display — set a valid API key and try again.');
+        }
+
+        return e('table', {className: 'bills'},
+          e('thead', null,
+            e('tr', null,
+              e('th', null, 'Congress'),
+              e('th', null, 'Type'),
+              e('th', null, 'Number'),
+              e('th', null, 'Title'),
+              e('th', null, 'Update Date')
+            )
+          ),
+          e('tbody', null,
+            bills.map((b, i) => e('tr', {key: i},
+              e('td', null, b.congress || b.congressNumber || ''),
+              e('td', null, b.type || b.bill_type || ''),
+              e('td', null, b.number || b.bill_number || ''),
+              e('td', null, (b.title && b.title.replace(/\s+/g,' ').trim()) || b.official_title || b.short_title || ''),
+              e('td', null, b.updateDate || b.update_date || '')
+            ))
+          )
+        );
+      }
+
+      ReactDOM.createRoot(document.getElementById('root')).render(e(App));
+    </script>
+  </body>
+</html>

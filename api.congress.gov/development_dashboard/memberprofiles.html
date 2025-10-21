@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Congress Member Profiles</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <style>
+    /* Mobile/native-like card UI overrides */
+    body{background:#f3f4f6;color:#0f172a;font-family:Inter,Segoe UI,Arial,sans-serif;margin:0;padding:12px}
+    .screen{max-width:900px;margin:12px auto}
+    .topbar{display:flex;align-items:center;gap:12px;padding:12px 16px;background:#fff;border-radius:12px;box-shadow:0 6px 18px rgba(2,6,23,0.08);}
+    .title{font-weight:600;font-size:18px}
+    .layout{display:flex;gap:12px;margin-top:12px}
+    .left{width:320px}
+    .right{flex:1}
+    .card{background:#fff;padding:12px;border-radius:12px;box-shadow:0 8px 24px rgba(2,6,23,0.06)}
+    .memberItem{display:flex;gap:10px;align-items:center;padding:8px;border-radius:10px;cursor:pointer}
+    .memberItem:hover{background:#f1f5f9}
+    .avatar{width:48px;height:48px;border-radius:8px;object-fit:cover;background:#e2e8f0}
+    .muted{color:#64748b}
+    .bill{padding:8px;border-radius:10px;border:1px solid #e6eef7;margin-bottom:8px}
+    .btn{background:#0b5cff;color:#fff;padding:8px 10px;border-radius:8px;border:0;cursor:pointer}
+    .filters{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+    .select,.input{width:100%;padding:8px;border-radius:8px;border:1px solid #e6eef7;background:#fff}
+    @media(max-width:900px){.layout{flex-direction:column}.left{width:100%}}
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script>
+  const API_KEY = 'DURgYILGKmTApNBt7Rs9Jimet4ksqPPeK9UP0RWm'; // development-only
+  const API_ROOT = 'https://api.congress.gov/v3';
+
+  const e = React.createElement;
+  const {useState,useEffect,useMemo} = React;
+
+  const toArray = (x) => Array.isArray(x) ? x : (x ? [x] : []);
+  const safeLower = (s) => (typeof s === 'string' ? s.toLowerCase() : '');
+
+  function App(){
+    const [members,setMembers] = useState([]);
+    const [q,setQ] = useState('');
+    const [stateFilter,setStateFilter] = useState('All');
+    const [partyFilter,setPartyFilter] = useState('All');
+
+    const [sel,setSel] = useState(null);
+    const [profile,setProfile] = useState(null);
+    const [sponsored,setSponsored] = useState([]);
+    const [loadingMembers,setLoadingMembers] = useState(true);
+    const [loadingProfile,setLoadingProfile] = useState(false);
+    const [voteHtml,setVoteHtml] = useState('');
+
+    useEffect(()=>{
+      setLoadingMembers(true);
+      fetch(`${API_ROOT}/member/congress/118?currentMember=True&limit=500&format=json&api_key=${API_KEY}`)
+        .then(r=>r.json())
+        .then(d=>{
+          setMembers(d.members || []);
+          setLoadingMembers(false);
+        })
+        .catch(()=> setLoadingMembers(false));
+    },[]);
+
+    // Build option lists once members load
+    const stateOptions = useMemo(()=>{
+      return ['All', ...Array.from(new Set((members||[]).map(m=>m.state).filter(Boolean))).sort()];
+    },[members]);
+
+    const partyOptions = useMemo(()=>{
+      return ['All', ...Array.from(new Set((members||[]).map(m=>m.partyName).filter(Boolean))).sort()];
+    },[members]);
+
+    // Combined filtering
+    const visibleMembers = useMemo(()=>{
+      return (members||[]).filter(m=>{
+        if (q) {
+          const Q = q.toLowerCase();
+          const matchesText = safeLower(m.name).includes(Q) || safeLower(m.state).includes(Q);
+          if (!matchesText) return false;
+        }
+        if (stateFilter !== 'All' && m.state !== stateFilter) return false;
+        if (partyFilter !== 'All' && m.partyName !== partyFilter) return false;
+        return true;
+      });
+    },[members,q,stateFilter,partyFilter]);
+
+    function selectMember(bioguideId){
+      setSel(bioguideId);
+      setProfile(null); setSponsored([]); setLoadingProfile(true); setVoteHtml('');
+
+      fetch(`${API_ROOT}/member/${bioguideId}?format=json&api_key=${API_KEY}`)
+        .then(r=>r.json())
+        .then(d=>{
+          setProfile(d.member || null);
+          return fetch(`${API_ROOT}/member/${bioguideId}/sponsored-legislation?format=json&limit=250&api_key=${API_KEY}`)
+            .then(r=>r.json())
+            .catch(()=>({sponsoredLegislation:[]}));
+        })
+        .then(sres=>{
+          const sl = sres.sponsoredLegislation || [];
+          setSponsored(Array.isArray(sl) ? sl : toArray(sl.items || sl.bills || sl));
+          setLoadingProfile(false);
+        })
+        .catch(()=> setLoadingProfile(false));
+    }
+
+    function loadBillVotes(b){
+      setVoteHtml('Loading votes...');
+      const rawUrl = (b.url || '').replace('?format=json','');
+      const billUrl = `${rawUrl}?format=json&api_key=${API_KEY}`;
+
+      fetch(billUrl)
+        .then(r=>r.json())
+        .then(data=>{
+          const bill = data.bill;
+          if(!bill || !bill.actions){ setVoteHtml('No actions found'); return; }
+
+          let actions = [];
+          if (Array.isArray(bill.actions)) actions = bill.actions;
+          else if (Array.isArray(bill.actions.item)) actions = bill.actions.item;
+          else if (bill.actions.item) actions = toArray(bill.actions.item);
+
+          if (actions.length === 0){ setVoteHtml('No actions found'); return; }
+
+          const recorded = [];
+          actions.forEach(act=>{
+            const rvContainer = act.recordedVotes;
+            if (!rvContainer) return;
+            const votes = rvContainer.recordedVote ? toArray(rvContainer.recordedVote)
+                         : (Array.isArray(rvContainer) ? rvContainer : []);
+            votes.forEach(v => recorded.push(v));
+          });
+
+          if (recorded.length === 0){ setVoteHtml('No recorded votes on bill actions'); return; }
+
+          const house = recorded.find(rv => safeLower(rv.chamber||'').includes('house')) || recorded[0];
+          const congress = house.congress || bill.congress || b.congress;
+          const session = house.sessionNumber || house.session || 1;
+          const roll = house.rollNumber;
+          if (!congress || !session || !roll){ setVoteHtml('Missing roll call identifiers for vote lookup'); return; }
+
+          const membersUrl = `${API_ROOT}/house-vote/${congress}/${session}/${roll}/members?format=json&api_key=${API_KEY}`;
+          fetch(membersUrl)
+            .then(r=>r.json())
+            .then(mdata=>{
+              const container = (mdata.houseRollCallMemberVotes && mdata.houseRollCallMemberVotes[0]) || {};
+              const results = container.results || [];
+              const mv = results.find(rr => rr.bioguideID && sel && rr.bioguideID.toUpperCase() === sel.toUpperCase());
+              setVoteHtml(mv ? ('Member vote: ' + (mv.voteCast || '')) : 'Member vote not found in roll member results');
+            })
+            .catch(()=> setVoteHtml('Error loading member votes'));
+        })
+        .catch(()=> setVoteHtml('Error loading bill'));
+    }
+
+    // Right-side content
+    let rightContent;
+    if(!sel){
+      rightContent = e('div',{className:'muted'}, 'Select a member to view profile');
+    } else if(loadingProfile){
+      rightContent = e('div',{}, 'Loading profile...');
+    } else if(profile){
+      const latestParty =
+        Array.isArray(profile.partyHistory) && profile.partyHistory.length
+          ? profile.partyHistory[profile.partyHistory.length - 1].partyName
+          : '';
+      rightContent = e('div',{},
+        e('div',{}, e('strong',{}, profile.directOrderName || profile.invertedOrderName || 'Member')),
+        e('div',{className:'muted'}, `${latestParty} — ${profile.state || ''}`),
+        e('div',{}, e('h3',{}, 'Sponsored Bills')),
+        sponsored.length===0
+          ? e('div',{className:'muted'}, 'No sponsored bills')
+          : e('div',{},
+              sponsored.map((b, idx)=>
+                e('div',{key:b.url || idx, className:'bill'},
+                  e('div',{}, e('strong',{}, b.title || `${b.type||''} ${b.number||''}`)),
+                  e('div',{className:'muted'}, `${b.congress || ''} — ${b.type || ''}`),
+                  e('div',{}, e('button',{className:'btn', onClick:()=>loadBillVotes(b)}, 'Load votes'))
+                )
+              )
+            ),
+        e('div',{}, e('h3',{}, 'Vote result')),
+        e('div',{}, voteHtml)
+      );
+    } else {
+      rightContent = e('div',{className:'muted'}, 'No profile data');
+    }
+
+    return e('div',{className:'screen'},
+      e('div',{className:'topbar card'},
+        e('div',{className:'title'}, 'Congress Member Profiles'),
+        e('div',{style:{marginLeft:'auto'}}, e('a',{href:'home.html'}, 'Home'))
+      ),
+      e('div',{className:'layout'},
+        e('div',{className:'left'},
+          e('div',{className:'card'},
+            // Search
+            e('input',{
+              className:'input',
+              placeholder:'Search name or state',
+              value:q,
+              onChange:ev=>setQ(ev.target.value)
+            }),
+            // Filters
+            e('div',{className:'filters'},
+              e('select',{
+                className:'select',
+                value:stateFilter,
+                onChange:ev=>setStateFilter(ev.target.value)
+              }, stateOptions.map(opt => e('option',{key:opt,value:opt}, opt))),
+              e('select',{
+                className:'select',
+                value:partyFilter,
+                onChange:ev=>setPartyFilter(ev.target.value)
+              }, partyOptions.map(opt => e('option',{key:opt,value:opt}, opt)))
+            ),
+            loadingMembers
+              ? e('div',{className:'muted',style:{marginTop:8}}, 'Loading members...')
+              : e('div',{style:{marginTop:8}},
+                  visibleMembers.map(m=>
+                    e('div',{key:m.bioguideId, className:'memberItem', onClick:()=>selectMember(m.bioguideId)},
+                      e('img',{className:'avatar',src:(m.depiction && m.depiction.imageUrl) ? m.depiction.imageUrl : '', alt:''}),
+                      e('div',{},
+                        e('div',{}, m.name || 'Member'),
+                        e('div',{className:'muted'}, `${m.partyName || ''} - ${m.state || ''}`)
+                      )
+                    )
+                  )
+                )
+          )
+        ),
+        e('div',{className:'right'},
+          e('div',{className:'card'}, rightContent)
+        )
+      )
+    );
+  }
+
+  ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(App));
+  </script>
+</body>
+</html>
