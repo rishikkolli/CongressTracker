@@ -3,14 +3,30 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Congress.gov — Recent Bills</title>
+    <title>Congress Tracker - Recent Bills</title>
     <link rel="stylesheet" href="styles.css" />
+    <script type="module" src="firebase-init.js"></script>
     <!-- Load React & ReactDOM from CDN for a zero-build demo -->
     <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
     <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   </head>
   <body>
-    <div id="root"></div>
+    <div class="page-shell">
+      <header class="topnav">
+        <div class="brand"><a href="home.html">Congress Tracker</a></div>
+        <nav class="navlinks">
+        <a href="home.html">Home</a>
+        <a class="active" href="bills.html">Bills</a>
+        <a href="memberprofiles.html">Member Profiles</a>
+        <a href="visualizations.html">Visualizations</a>
+        <a href="community.html">Community</a>
+        <a class="ghost" href="login.html">Log in</a>
+        <a class="pill-link" href="signup.html">Sign up</a>
+      </nav>
+    </header>
+
+      <div id="root"></div>
+    </div>
 
     <script>
       const e = React.createElement;
@@ -19,9 +35,12 @@
         const [bills, setBills] = React.useState([]);
         const [loading, setLoading] = React.useState(false);
         const [error, setError] = React.useState(null);
+        const [prefMsg, setPrefMsg] = React.useState('');
     // Embedded API key (provided by user). WARNING: embedding keys in source is insecure.
   const API_KEY = 'DURgYILGKmTApNBt7Rs9Jimet4ksqPPeK9UP0RWm';
   const [apiKey] = React.useState(API_KEY);
+  const firebase = window.CongressFirebase;
+  const userId = React.useMemo(() => firebase?.getUserId ? firebase.getUserId() : null, []);
 
   // Advanced search state
     const [keyword, setKeyword] = React.useState('');
@@ -36,6 +55,60 @@
 
   const [selectedCongress, setSelectedCongress] = React.useState([]);
   const [selectedTypes, setSelectedTypes] = React.useState([]);
+  const [savedFiltersLoaded, setSavedFiltersLoaded] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!firebase || !firebase.ready || !userId) return;
+    firebase.ready.then(async db => {
+      if (!db) { setPrefMsg('Provide Firebase config in window.CONGRESS_FIREBASE_CONFIG to sync filters.'); return; }
+      try {
+        const { doc, getDoc } = firebase.firestore;
+        const ref = doc(db, 'searchPreferences', userId);
+        const snap = await getDoc(ref);
+        if (snap.exists()) {
+          const data = snap.data() || {};
+          setKeyword(data.keyword || '');
+          setFromDate(data.fromDate || '');
+          setToDate(data.toDate || '');
+          setStatus(data.status || '');
+          setSelectedCongress(data.selectedCongress || []);
+          setSelectedTypes(data.selectedTypes || []);
+          setPrefMsg('Filters loaded from your profile.');
+        } else {
+          setPrefMsg('Filters will save to your profile after your next search.');
+        }
+        setSavedFiltersLoaded(true);
+      } catch (err) {
+        setPrefMsg('Could not load saved filters: ' + (err.message || err));
+      }
+    });
+  }, [firebase, userId]);
+
+  async function saveFiltersToProfile() {
+    if (!firebase || !firebase.ready || !userId) return;
+    try {
+      const db = await firebase.ready;
+      if (!db) { setPrefMsg('Provide Firebase config to sync filters.'); return; }
+      const { doc, setDoc, serverTimestamp } = firebase.firestore;
+      const ref = doc(db, 'searchPreferences', userId);
+      await setDoc(ref, {
+        keyword, fromDate, toDate, status,
+        selectedCongress,
+        selectedTypes,
+        updatedAt: serverTimestamp()
+      }, { merge: true });
+      setPrefMsg('Filters saved to your profile.');
+    } catch (err) {
+      setPrefMsg('Save failed: ' + (err.message || err));
+    }
+  }
+
+  React.useEffect(() => {
+    if (savedFiltersLoaded) {
+      setFilters(f => ({...f, tick: (f.tick || 0) + 1}));
+    }
+  }, [savedFiltersLoaded]);
+  const [savedFiltersLoaded, setSavedFiltersLoaded] = React.useState(false);
 
   function toggleCongress(num) {
     setSelectedCongress(prev => prev.includes(num) ? prev.filter(x=>x!==num) : [...prev, num]);
@@ -115,14 +188,15 @@
             e('nav', {className:'navlinks'}, e('a',{href:'home.html'}, 'Back to Home'))
           ),
 
-          e('h1', null, 'Congress.gov — Recent Bills'),
+          e('h1', null, 'Congress Tracker - Recent Bills'),
 
           e('div', {className: 'controls'},
-            e('div', {className: 'info'}, 'Using embedded API key')
+            e('div', {className: 'info'}, 'Using embedded API key'),
+            e('div', {className: 'info'}, prefMsg)
           ),
 
           // Advanced search form
-          e('form', {className: 'controls advanced', onSubmit: (ev) => { ev.preventDefault(); /* triggers effect via state change */ setLoading(true); setError(null); /* trigger fetch by updating a key state */ setFilters(f => ({...f, tick: (f.tick||0)+1})); }},
+          e('form', {className: 'controls advanced', onSubmit: (ev) => { ev.preventDefault(); /* triggers effect via state change */ setLoading(true); setError(null); /* trigger fetch by updating a key state */ setFilters(f => ({...f, tick: (f.tick||0)+1})); saveFiltersToProfile(); }},
             e('div', {className: 'col'},
               e('input', {type: 'text', placeholder: 'Keyword (search text)', value: keyword, onChange: (ev) => setKeyword(ev.target.value), className: 'apikey'}),
               e('div', {className: 'date-row'},

@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Congress Tracker - Visualizations</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script type="module" src="firebase-init.js"></script>
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body{background:var(--page-bg);color:var(--ink);font-family:var(--font-sans);margin:0;padding:0}
+    .viz-card{background:rgba(255,255,255,0.9);padding:18px;border-radius:16px;box-shadow:0 12px 32px rgba(2,6,23,0.08);border:1px solid var(--border);max-width:1100px;margin:12px auto}
+    .top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+    .title{font-weight:700;font-size:20px}
+    .controls-row{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}
+    .controls-row select,.controls-row button{padding:8px 10px;border-radius:10px;border:1px solid var(--border);background:#f8faff;font-weight:600}
+    .controls-row button{background:linear-gradient(180deg,#0e73e7,#0b5ccd);color:#fff;border:none;cursor:pointer;box-shadow:0 8px 18px rgba(11,92,205,0.18)}
+    .charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-top:12px}
+    .chart-box{background:#fff;border:1px solid var(--border);border-radius:12px;box-shadow:0 8px 20px rgba(15,25,55,0.06);padding:10px;min-height:280px;display:flex;align-items:center}
+    canvas{width:100% !important;height:100% !important;max-height:360px;}
+    @media(max-width:900px){.charts{grid-template-columns:1fr}}
+    .spinner{padding:8px;color:#64748b}
+    .note{font-size:14px;color:#64748b;margin-top:8px}
+  </style>
+</head>
+<body>
+  <div class="page-shell">
+    <header class="topnav">
+      <div class="brand"><a href="home.html">Congress Tracker</a></div>
+      <nav class="navlinks">
+        <a href="home.html">Home</a>
+        <a href="bills.html">Bills</a>
+        <a href="memberprofiles.html">Member Profiles</a>
+        <a class="active" href="visualizations.html">Visualizations</a>
+        <a href="community.html">Community</a>
+        <a class="ghost" href="login.html">Log in</a>
+        <a class="pill-link" href="signup.html">Sign up</a>
+      </nav>
+    </header>
+
+    <div class="viz-card">
+      <div class="top">
+        <div class="title">Congress Data Visualizations</div>
+      </div>
+      <p class="note">Quick pulse of the legislature: party distribution (118th), bill type mix, status distribution, and recent bill activity over time. Bill type abbreviations: <strong>hr</strong> = House Bill, <strong>s</strong> = Senate Bill, <strong>hres</strong> = House Resolution, <strong>sjres</strong> = Senate Joint Resolution, <strong>hjres</strong> = House Joint Resolution.</p>
+      <div class="controls-row">
+        <label class="muted">Congress:
+          <select id="congressSelect">
+            <option value="118">118</option>
+            <option value="117">117</option>
+            <option value="116">116</option>
+            <option value="115">115</option>
+          </select>
+        </label>
+        <label class="muted">Bill sample size:
+          <select id="billLimit">
+            <option value="80">80</option>
+            <option value="120" selected>120</option>
+            <option value="200">200</option>
+            <option value="300">300</option>
+          </select>
+        </label>
+        <button id="refreshBtn" type="button">Refresh charts</button>
+      </div>
+
+      <div id="status" class="spinner">Loading data...</div>
+
+      <div class="charts">
+        <div class="chart-box"><canvas id="partyChart"></canvas></div>
+        <div class="chart-box"><canvas id="billsChart"></canvas></div>
+      </div>
+      <div class="charts">
+        <div class="chart-box"><canvas id="statusChart"></canvas></div>
+        <div class="chart-box"><canvas id="timelineChart"></canvas></div>
+      </div>
+
+      <div class="comment-form" style="margin-top:14px">
+        <label for="chartFeedback" style="font-weight:700;color:var(--ink)">Tell us what to add next</label>
+        <textarea id="chartFeedback" rows="3" placeholder="E.g., add chamber comparisons, map view, or appropriation trends"></textarea>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <input id="contact" class="apikey" style="flex:1;min-width:220px" placeholder="Optional contact or team name" />
+          <button id="feedbackBtn" class="btn small" type="button">Send feedback</button>
+          <span id="feedbackStatus" class="muted"></span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Development-only embedded key (same as other demos)
+    const API_KEY = 'DURgYILGKmTApNBt7Rs9Jimet4ksqPPeK9UP0RWm';
+    const API_ROOT = 'https://api.congress.gov/v3';
+    const firebase = window.CongressFirebase;
+    const userId = firebase?.getUserId ? firebase.getUserId() : null;
+
+    const statusEl = document.getElementById('status');
+    const partyCtx = document.getElementById('partyChart').getContext('2d');
+    const billsCtx = document.getElementById('billsChart').getContext('2d');
+    const statusCtx = document.getElementById('statusChart').getContext('2d');
+    const timelineCtx = document.getElementById('timelineChart').getContext('2d');
+    const feedbackInput = document.getElementById('chartFeedback');
+    const contactInput = document.getElementById('contact');
+    const feedbackBtn = document.getElementById('feedbackBtn');
+    const feedbackStatus = document.getElementById('feedbackStatus');
+    const congressSelect = document.getElementById('congressSelect');
+    const billLimit = document.getElementById('billLimit');
+    const refreshBtn = document.getElementById('refreshBtn');
+
+    let partyChart, billsChart, billStatusChart, timelineChart;
+
+    function renderPartyChart(labels, data){
+      if (partyChart) partyChart.destroy();
+      partyChart = new Chart(partyCtx, {
+        type: 'pie',
+        data: {
+          labels: labels,
+          datasets: [{ data: data, backgroundColor: ['#0b5cff','#ff6b6b','#f59e0b','#8b5cf6','#10b981'] }]
+        },
+        options: {
+          plugins: { legend: { position: 'bottom' } }
+        }
+      });
+    }
+
+    function renderBillsChart(labels, data){
+      if (billsChart) billsChart.destroy();
+      billsChart = new Chart(billsCtx, {
+        type: 'bar',
+        data: {
+          labels: labels,
+          datasets: [{ label: 'Count', data: data, backgroundColor: '#0b5cff' }]
+        },
+        options: { scales: { y: { beginAtZero: true } }, plugins: { legend: { display: false } } }
+      });
+    }
+
+    function renderStatusChart(labels, data){
+      if (billStatusChart) billStatusChart.destroy();
+      billStatusChart = new Chart(statusCtx, {
+        type: 'doughnut',
+        data: {
+          labels,
+          datasets: [{
+            data,
+            backgroundColor: ['#0b66d3','#0bad82','#f59e0b','#ff6b6b','#8b5cf6','#94a3b8']
+          }]
+        },
+        options: { plugins: { legend: { position: 'bottom' } } }
+      });
+    }
+
+    function renderTimeline(labels, data){
+      if (timelineChart) timelineChart.destroy();
+      timelineChart = new Chart(timelineCtx, {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [{
+            label: 'Bills updated',
+            data,
+            fill: true,
+            borderColor: '#0b66d3',
+            backgroundColor: 'rgba(11,102,211,0.15)',
+            tension: 0.35
+          }]
+        },
+        options: {
+          scales: { y: { beginAtZero: true } },
+          plugins: { legend: { display: false } }
+        }
+      });
+    }
+
+    async function fetchMembers(congress){
+      const url = `${API_ROOT}/member/congress/${congress}?currentMember=True&limit=500&format=json&api_key=${API_KEY}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('Members request failed');
+      const data = await res.json();
+      return data.members || [];
+    }
+
+    async function fetchBillsSample(congress, limitSize){
+      // Fetch recent bills list (first page). We'll request a modest limit to keep it fast.
+      const limit = limitSize || 120;
+      const prefix = congress ? `${API_ROOT}/bill/${congress}` : `${API_ROOT}/bill`;
+      const url = `${prefix}?limit=${limit}&format=json&api_key=${API_KEY}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('Bills request failed');
+      const data = await res.json();
+      // API may return {bills: [...] } or {data: { bills: [...] }} -- handle both shapes
+      return (data.bills || (data.data && data.data.bills) || []);
+    }
+
+    function summarizeParties(members){
+      const counts = {};
+      (members||[]).forEach(m => {
+        const party = m.partyName || m.party || 'Unknown';
+        counts[party] = (counts[party] || 0) + 1;
+      });
+      const labels = Object.keys(counts).sort((a,b)=>counts[b]-counts[a]);
+      const data = labels.map(k=>counts[k]);
+      return {labels,data};
+    }
+
+    function summarizeBillTypes(bills){
+      const counts = {};
+      (bills||[]).forEach(b => {
+        // bill.type or type in nested shapes
+        const t = (b.type || b.bill_type || (b.bill && b.bill.type) || 'unknown').toLowerCase();
+        const key = t || 'unknown';
+        counts[key] = (counts[key] || 0) + 1;
+      });
+      // Keep top 10 types for readability
+      const entries = Object.entries(counts).sort((a,b)=>b[1]-a[1]).slice(0,10);
+      return { labels: entries.map(e=>e[0]), data: entries.map(e=>e[1]) };
+    }
+
+    function summarizeStatuses(bills){
+      const friendly = {
+        introduced: 'Introduced',
+        reported: 'Reported/Committee',
+        passed: 'Passed',
+        enacted: 'Enacted',
+        failed: 'Failed',
+        unknown: 'Unknown'
+      };
+      const counts = { introduced:0, reported:0, passed:0, enacted:0, failed:0, unknown:0 };
+      (bills||[]).forEach(b => {
+        const raw = (b.status || b.latestAction?.actionType || '').toString().toLowerCase();
+        let key = 'unknown';
+        if (raw.includes('introduc')) key = 'introduced';
+        else if (raw.includes('committee') || raw.includes('reported')) key = 'reported';
+        else if (raw.includes('pass')) key = 'passed';
+        else if (raw.includes('enact') || raw.includes('became law')) key = 'enacted';
+        else if (raw.includes('fail') || raw.includes('veto')) key = 'failed';
+        counts[key] = (counts[key] || 0) + 1;
+      });
+      const labels = Object.keys(counts);
+      return { labels: labels.map(l=>friendly[l] || l), data: labels.map(l=>counts[l]) };
+    }
+
+    function summarizeTimeline(bills){
+      const monthCounts = new Map();
+      (bills||[]).forEach(b => {
+        const date = b.updateDate || b.update_date || b.latestAction?.actionDate;
+        if (!date) return;
+        const d = new Date(date);
+        if (Number.isNaN(d.getTime())) return;
+        const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+        monthCounts.set(key, (monthCounts.get(key) || 0) + 1);
+      });
+      const sorted = Array.from(monthCounts.entries()).sort((a,b)=> a[0].localeCompare(b[0]));
+      // Keep the most recent 8 months for readability
+      const trimmed = sorted.slice(-8);
+      return { labels: trimmed.map(e=>e[0]), data: trimmed.map(e=>e[1]) };
+    }
+
+    async function sendFeedback(){
+      const text = (feedbackInput.value || '').trim();
+      const contact = (contactInput.value || '').trim();
+      if (!text) { feedbackStatus.textContent = 'Share an idea before sending.'; return; }
+      if (!firebase || !firebase.ready || !userId) { feedbackStatus.textContent = 'Configure Firebase to send feedback.'; return; }
+      try {
+        const db = await firebase.ready;
+        if (!db) { feedbackStatus.textContent = 'Configure Firebase to send feedback.'; return; }
+        const { collection, addDoc, serverTimestamp } = firebase.firestore;
+        await addDoc(collection(db, 'chartFeedback'), {
+          text, contact, userId,
+          createdAt: serverTimestamp()
+        });
+        feedbackInput.value = '';
+        feedbackStatus.textContent = 'Thanks! Sent to Firestore.';
+        setTimeout(()=> feedbackStatus.textContent = '', 2000);
+      } catch (err) {
+        feedbackStatus.textContent = 'Failed to send: ' + (err.message || err);
+      }
+    }
+
+    async function main(){
+      try{
+        statusEl.textContent = 'Loading members...';
+        const congress = congressSelect.value || '118';
+        const limit = parseInt(billLimit.value || '120', 10);
+        const members = await fetchMembers(congress);
+        const partySummary = summarizeParties(members);
+        renderPartyChart(partySummary.labels, partySummary.data);
+
+        statusEl.textContent = 'Loading recent bills...';
+        const bills = await fetchBillsSample(congress, limit);
+        const billSummary = summarizeBillTypes(bills);
+        renderBillsChart(billSummary.labels, billSummary.data);
+
+        const statusSummary = summarizeStatuses(bills);
+        renderStatusChart(statusSummary.labels, statusSummary.data);
+
+        const timeSummary = summarizeTimeline(bills);
+        renderTimeline(timeSummary.labels, timeSummary.data);
+
+        statusEl.textContent = '';
+      }catch(err){
+        console.error(err);
+        statusEl.textContent = 'Error loading data: ' + (err.message || err);
+      }
+    }
+
+    feedbackBtn.addEventListener('click', sendFeedback);
+    refreshBtn.addEventListener('click', main);
+    // initial load
+    main();
+  </script>
+</body>
+</html>

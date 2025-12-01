@@ -3,17 +3,121 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>Congress Tracker — Demos</title>
+  <title>Congress Tracker - Dashboard</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div style="max-width:900px;margin:40px auto;padding:24px;background:#fff;border-radius:8px;box-shadow:0 6px 20px rgba(12,22,40,0.06);">
-    <h1>Congress Tracker</h1>
-    <p>Quick links to demo pages in this folder.</p>
-    <ul>
-      <li><a href="bills.html">Recent Bills Dashboard</a></li>
-      <li><a href="memberprofiles.html">Congress Member Profiles</a></li>
-    </ul>
+  <div class="page-shell">
+    <header class="topnav">
+      <div class="brand"><a href="home.html">Congress Tracker</a></div>
+      <nav class="navlinks">
+        <a class="active" href="home.html">Home</a>
+        <a href="bills.html">Bills</a>
+        <a href="memberprofiles.html">Member Profiles</a>
+        <a href="visualizations.html">Visualizations</a>
+        <a href="community.html">Community</a>
+        <a class="ghost" id="navLogin" href="login.html">Log in</a>
+        <a class="pill-link" id="navSignup" href="signup.html">Sign up</a>
+        <span class="pill" id="navWelcome" style="display:none;"></span>
+      </nav>
+    </header>
+
+    <section class="hero">
+      <div>
+        <p class="eyebrow">Development dashboard</p>
+        <h1>Track Congress data faster.</h1>
+        <p class="lede">Jump into recent bills, member profiles, and visualizations without digging through docs. Log in to keep your workspace organized.</p>
+        <div class="cta-row">
+          <a class="btn" id="primaryCta" href="login.html">Log in</a>
+          <a class="btn secondary" id="secondaryCta" href="signup.html">Create an account</a>
+        </div>
+        <p class="muted" id="welcomeBanner" style="margin-top:10px;"></p>
+      </div>
+      <div class="hero-card">
+        <strong>Quick links</strong>
+        <div class="hero-metrics">
+          <div class="metric">
+            <strong><a href="bills.html">Recent Bills</a></strong>
+            <span>Live feed with filters and status tracking.</span>
+          </div>
+          <div class="metric">
+            <strong><a href="memberprofiles.html">Member Profiles</a></strong>
+            <span>Profiles, sponsored bills, and roll call lookups.</span>
+          </div>
+          <div class="metric">
+            <strong><a href="visualizations.html">Visualizations</a></strong>
+            <span>Charts to spot trends at a glance.</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card-grid" style="margin-top:28px">
+      <div class="tile">
+        <strong>Recent Bills Dashboard</strong>
+        <p>Search and filter by chamber, status, Congress, and date range. Save API keys safely on your machine.</p>
+        <div class="actions">
+          <a class="btn secondary" href="bills.html">Open</a>
+          <span class="muted">Updated with advanced filters</span>
+        </div>
+      </div>
+      <div class="tile">
+        <strong>Congress Member Profiles</strong>
+        <p>Explore current members, their sponsored legislation, and roll call votes in one streamlined view.</p>
+        <div class="actions">
+          <a class="btn secondary" href="memberprofiles.html">Open</a>
+          <span class="muted">Optimized for quick lookups</span>
+        </div>
+      </div>
+      <div class="tile">
+        <strong>Data Visualizations</strong>
+        <p>Pre-built charts that highlight recent activity so you can brief stakeholders quickly.</p>
+        <div class="actions">
+          <a class="btn secondary" href="visualizations.html">Open</a>
+          <span class="muted">Chart.js previews</span>
+        </div>
+      </div>
+      <div class="tile">
+        <strong>Community</strong>
+        <p>Share notes and discuss priority bills with teammates using local-only threads.</p>
+        <div class="actions">
+          <a class="btn secondary" href="community.html">Discuss</a>
+          <span class="muted">Local demo threads</span>
+        </div>
+      </div>
+      <div class="tile">
+        <strong>Account Access</strong>
+        <p>Use your credentials to access a personalized workspace and save preferences.</p>
+        <div class="actions">
+          <a class="btn secondary" href="login.html">Log in</a>
+          <a class="btn secondary" href="signup.html">Sign up</a>
+        </div>
+      </div>
+    </section>
   </div>
 </body>
 </html>
+
+<script>
+  (function(){
+    const session = localStorage.getItem('ct-session-user');
+    if (!session) return;
+    try {
+      const user = JSON.parse(session);
+      if (!user || !user.name) return;
+      const navWelcome = document.getElementById('navWelcome');
+      const navLogin = document.getElementById('navLogin');
+      const navSignup = document.getElementById('navSignup');
+      const banner = document.getElementById('welcomeBanner');
+      const primaryCta = document.getElementById('primaryCta');
+      const secondaryCta = document.getElementById('secondaryCta');
+
+      if (navWelcome) { navWelcome.style.display='inline-flex'; navWelcome.textContent = `Welcome, ${user.name}`; }
+      if (navLogin) navLogin.style.display='none';
+      if (navSignup) navSignup.style.display='none';
+      if (banner) banner.textContent = `Welcome back, ${user.name}. Your saved filters and notes are ready.`;
+      if (primaryCta) { primaryCta.textContent = 'Go to Bills'; primaryCta.href = 'bills.html'; }
+      if (secondaryCta) { secondaryCta.textContent = 'View Profiles'; secondaryCta.href = 'memberprofiles.html'; }
+    } catch(e){}
+  })();
+</script>

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Sign up - Congress Tracker</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script type="module" src="firebase-init.js"></script>
+</head>
+<body>
+  <div class="page-shell">
+    <header class="topnav">
+      <div class="brand"><a href="home.html">Congress Tracker</a></div>
+      <nav class="navlinks">
+        <a href="home.html">Home</a>
+        <a href="bills.html">Bills</a>
+        <a href="memberprofiles.html">Member Profiles</a>
+        <a href="visualizations.html">Visualizations</a>
+        <a href="community.html">Community</a>
+        <a class="ghost" href="login.html">Log in</a>
+        <a class="active pill-link" href="signup.html">Sign up</a>
+      </nav>
+    </header>
+
+    <section class="card form-card">
+      <p class="eyebrow">Create account</p>
+      <h1 style="margin:4px 0 10px">Get started</h1>
+      <p class="muted" style="margin-bottom:16px">Set up a workspace to save your API keys locally and keep dashboards personalized.</p>
+
+      <form id="signupForm">
+        <div class="form-control">
+          <label for="name">Name</label>
+          <input id="name" name="name" type="text" placeholder="Your name" required />
+        </div>
+        <div class="form-control">
+          <label for="signup-email">Email</label>
+          <input id="signup-email" name="email" type="email" placeholder="you@example.com" required />
+        </div>
+        <div class="form-control">
+          <label for="signup-password">Password</label>
+          <input id="signup-password" name="password" type="password" placeholder="Create a password" required />
+        </div>
+        <div class="form-control">
+          <label for="confirm-password">Confirm password</label>
+          <input id="confirm-password" name="confirm-password" type="password" placeholder="Re-enter password" required />
+        </div>
+        <button type="submit" style="width:100%; margin-top:6px;">Create account</button>
+      </form>
+
+      <p class="muted" style="margin-top:12px">Already have an account? <a href="login.html">Log in</a>.</p>
+      <p id="signupStatus" class="muted" style="margin-top:10px"></p>
+    </section>
+  </div>
+
+  <script type="module">
+    const form = document.getElementById('signupForm');
+    const statusEl = document.getElementById('signupStatus');
+    const fb = window.CongressFirebase;
+    const sessionKey = 'ct-session-user';
+
+    function setSession(user) {
+      localStorage.setItem(sessionKey, JSON.stringify(user));
+    }
+
+    async function handleSignup(ev){
+      ev.preventDefault();
+      const name = (document.getElementById('name').value || '').trim();
+      const email = (document.getElementById('signup-email').value || '').trim().toLowerCase();
+      const password = (document.getElementById('signup-password').value || '').trim();
+      const confirm = (document.getElementById('confirm-password').value || '').trim();
+      if (!name || !email || !password) { statusEl.textContent = 'Fill all fields.'; return; }
+      if (password !== confirm) { statusEl.textContent = 'Passwords do not match.'; return; }
+      if (!fb || !fb.ready) { statusEl.textContent = 'Firebase not available.'; return; }
+      statusEl.textContent = 'Creating account...';
+      try{
+        const db = await fb.ready;
+        if (!db) { statusEl.textContent = 'Firebase not configured.'; return; }
+        const { doc, getDoc, setDoc, serverTimestamp } = fb.firestore;
+        const ref = doc(db, 'users', email);
+        const existing = await getDoc(ref);
+        if (existing.exists()) { statusEl.textContent = 'An account already exists for that email.'; return; }
+        await setDoc(ref, {
+          name, email, password,
+          createdAt: serverTimestamp(),
+          lastLogin: serverTimestamp()
+        });
+        setSession({ userId: email, name, email });
+        statusEl.textContent = `Welcome, ${name}! Redirecting...`;
+        setTimeout(()=> { window.location.href = 'home.html'; }, 900);
+      }catch(err){
+        statusEl.textContent = 'Sign up failed: ' + (err.message || err);
+      }
+    }
+
+    form.addEventListener('submit', handleSignup);
+  </script>
+</body>
+</html>

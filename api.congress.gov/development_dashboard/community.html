@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Community - Congress Tracker</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script type="module" src="firebase-init.js"></script>
+</head>
+<body>
+  <div class="page-shell">
+    <header class="topnav">
+      <div class="brand"><a href="home.html">Congress Tracker</a></div>
+      <nav class="navlinks">
+        <a href="home.html">Home</a>
+        <a href="bills.html">Bills</a>
+        <a href="memberprofiles.html">Member Profiles</a>
+        <a href="visualizations.html">Visualizations</a>
+        <a class="active" href="community.html">Community</a>
+        <a class="ghost" href="login.html">Log in</a>
+        <a class="pill-link" href="signup.html">Sign up</a>
+      </nav>
+    </header>
+
+    <section class="panel" style="margin-bottom:18px">
+      <p class="eyebrow">Community engagement</p>
+      <div class="community-hero">
+        <div>
+          <h1 style="margin:6px 0 8px">Discuss the latest legislation.</h1>
+          <p class="muted">Share quick takes on bills, coordinate notes with teammates, and surface questions for your research workflow. Comments are stored locally for this demo.</p>
+          <div class="tag-row">
+            <span class="pill">Local-only demo</span>
+            <span class="pill" style="background:rgba(18,165,148,0.12);color:#0b6d5f">No account required</span>
+            <span class="pill" style="background:rgba(242,153,74,0.15);color:#b76b21">Be respectful</span>
+          </div>
+        </div>
+        <div class="community-stats">
+          <div>
+            <strong id="stat-topics">0</strong>
+            <span>Topics live</span>
+          </div>
+          <div>
+            <strong id="stat-comments">0</strong>
+            <span>Comments added</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="community-grid">
+      <div class="topic-list card">
+        <div class="topic-header">
+          <strong>Active bill threads</strong>
+          <span class="muted">Pick a bill to read or add comments.</span>
+        </div>
+        <div id="topics"></div>
+      </div>
+
+      <div class="card thread">
+        <div class="thread-head">
+          <div>
+            <p class="eyebrow" id="thread-tag">Bill</p>
+            <h2 id="thread-title" style="margin:4px 0 6px">Select a bill</h2>
+            <p class="muted" id="thread-desc"></p>
+          </div>
+          <div class="pill" id="thread-count">0 comments</div>
+        </div>
+        <p class="muted" id="community-status"></p>
+
+        <div class="comment-form">
+          <div class="form-control">
+            <label for="name">Name</label>
+            <input id="name" placeholder="Your name" />
+          </div>
+          <div class="form-control">
+            <label for="comment">Comment</label>
+            <textarea id="comment" rows="3" placeholder="Share context, insights, or questions"></textarea>
+          </div>
+          <button id="submitComment">Post comment</button>
+          <p class="muted" style="margin:6px 0 0;">Stored locally for demo; refresh to see persistence for this browser only.</p>
+        </div>
+
+        <div id="comments" class="comment-list"></div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    let TOPICS = [
+      { id: 'hr1-118', title: 'Lower Energy Costs Act (H.R. 1) - 118th', tag: 'Energy', summary: 'Package focused on energy production, permitting, and infrastructure.' },
+      { id: 's915-118', title: 'Child Tax Credit for Working Families Act (S.915) - 118th', tag: 'Finance', summary: 'Proposal to expand and modify the child tax credit.' },
+      { id: 'hr3684-117', title: 'Infrastructure Investment and Jobs Act (H.R. 3684) - 117th', tag: 'Infrastructure', summary: 'Major spending on transportation, broadband, and utilities.' },
+      { id: 's2226-118', title: 'AI Research, Innovation, and Accountability Act (S.2226) - 118th', tag: 'Technology', summary: 'Framework for AI research funding and guardrails.' },
+      { id: 'hr763-118', title: 'Election Security and Transparency Act (H.R. 763) - 118th', tag: 'Elections', summary: 'Measures to strengthen election infrastructure and audits.' }
+    ];
+
+    const topicsEl = document.getElementById('topics');
+    const commentsEl = document.getElementById('comments');
+    const nameInput = document.getElementById('name');
+    const commentInput = document.getElementById('comment');
+    const submitBtn = document.getElementById('submitComment');
+    const tagEl = document.getElementById('thread-tag');
+    const titleEl = document.getElementById('thread-title');
+    const descEl = document.getElementById('thread-desc');
+    const countEl = document.getElementById('thread-count');
+    const statTopics = document.getElementById('stat-topics');
+    const statComments = document.getElementById('stat-comments');
+    const statusEl = document.getElementById('community-status');
+
+    const fb = window.CongressFirebase;
+    let selectedId = TOPICS[0].id;
+    let commentsByTopic = {};
+    let db = null;
+    let unsubscribe = null;
+
+    function renderTopics() {
+      topicsEl.innerHTML = '';
+      TOPICS.forEach(topic => {
+        const count = (commentsByTopic[topic.id] || []).length;
+        const div = document.createElement('div');
+        div.className = 'topic-card' + (topic.id === selectedId ? ' active' : '');
+        div.innerHTML = `
+          <div>
+            <div class="topic-title">${topic.title}</div>
+            <div class="topic-meta"><span>${topic.tag}</span><span>${count} comment${count === 1 ? '' : 's'}</span></div>
+          </div>
+          <button class="btn secondary small">Open</button>
+        `;
+        div.addEventListener('click', () => { selectedId = topic.id; render(); });
+        topicsEl.appendChild(div);
+      });
+      statTopics.textContent = TOPICS.length;
+    }
+
+    function renderThread() {
+      const topic = TOPICS.find(t => t.id === selectedId) || TOPICS[0];
+      const list = commentsByTopic[selectedId] || [];
+      tagEl.textContent = topic.tag;
+      titleEl.textContent = topic.title;
+      descEl.textContent = topic.summary;
+      countEl.textContent = `${list.length} comment${list.length === 1 ? '' : 's'}`;
+      commentsEl.innerHTML = '';
+      if (list.length === 0) {
+        const empty = document.createElement('div');
+        empty.className = 'comment-empty';
+        empty.textContent = 'No comments yet. Start the conversation.';
+        commentsEl.appendChild(empty);
+      } else {
+        list.forEach(item => {
+          const card = document.createElement('div');
+          card.className = 'comment-card';
+          card.innerHTML = `
+            <div class="comment-head">
+              <strong>${item.name || 'Anonymous'}</strong>
+              <span class="muted">${new Date(item.ts).toLocaleString()}</span>
+            </div>
+            <p>${item.text}</p>
+          `;
+          commentsEl.appendChild(card);
+        });
+      }
+      const total = Object.values(commentsByTopic).reduce((sum, arr) => sum + (arr ? arr.length : 0), 0);
+      statComments.textContent = total;
+    }
+
+    function handleSubmit() {
+      const text = (commentInput.value || '').trim();
+      const name = (nameInput.value || '').trim();
+      if (!text || !db) { statusEl.textContent = db ? 'Add some text before posting.' : 'Firestore not configured.'; return; }
+      const entry = { name: name || 'Anonymous', text, ts: window.CongressFirebase.firestore.serverTimestamp(), threadId: selectedId, userId: fb.getUserId() };
+      const { addDoc, collection } = fb.firestore;
+      addDoc(collection(db, 'communityComments'), entry)
+        .then(() => {
+          commentInput.value = '';
+          statusEl.textContent = 'Posted.';
+          setTimeout(()=> statusEl.textContent = '', 1500);
+        })
+        .catch(err => { statusEl.textContent = 'Failed to post: ' + (err.message || err); });
+    }
+
+    submitBtn.addEventListener('click', handleSubmit);
+    commentInput.addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { handleSubmit(); } });
+
+    async function loadTopicsFromFirestore() {
+      if (!db) return;
+      const { collection, getDocs } = fb.firestore;
+      try {
+        const snap = await getDocs(collection(db, 'communityThreads'));
+        const incoming = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+          .filter(t => t.id && t.title);
+        if (incoming.length) {
+          TOPICS = incoming;
+          if (!TOPICS.find(t => t.id === selectedId)) {
+            selectedId = TOPICS[0].id;
+          }
+        }
+      } catch (err) {
+        statusEl.textContent = 'Using default threads (could not load from Firestore).';
+      }
+    }
+
+    function listenToComments() {
+      if (!db) return;
+      if (unsubscribe) { unsubscribe(); }
+      const { collection, query, where, orderBy, onSnapshot, limit } = fb.firestore;
+      const q = query(
+        collection(db, 'communityComments'),
+        where('threadId', '==', selectedId),
+        orderBy('ts', 'desc'),
+        limit(100)
+      );
+      unsubscribe = onSnapshot(q, snap => {
+        commentsByTopic[selectedId] = snap.docs.map(d => ({
+          ...d.data(),
+          ts: d.data().ts?.toDate ? d.data().ts.toDate().getTime() : (d.data().ts || Date.now())
+        }));
+        renderThread();
+      }, err => {
+        statusEl.textContent = 'Live updates failed: ' + (err.message || err);
+      });
+    }
+
+    function render() {
+      renderTopics();
+      renderThread();
+      listenToComments();
+    }
+
+    function init() {
+      if (!fb || !fb.ready) {
+        statusEl.textContent = 'Firebase not detected.';
+        render();
+        return;
+      }
+      fb.ready.then(async (database) => {
+        if (!database) { statusEl.textContent = 'Provide Firebase config to enable shared comments.'; render(); return; }
+        db = database;
+        statusEl.textContent = 'Connected to Firestore. Live comments enabled.';
+        await loadTopicsFromFirestore();
+        render();
+      }).catch(err => {
+        statusEl.textContent = 'Firebase init failed: ' + (err.message || err);
+        render();
+      });
+    }
+
+    init();
+  </script>
+</body>
+</html>

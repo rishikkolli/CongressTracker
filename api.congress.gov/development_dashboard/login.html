@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Log in - Congress Tracker</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script type="module" src="firebase-init.js"></script>
+</head>
+<body>
+  <div class="page-shell">
+    <header class="topnav">
+      <div class="brand"><a href="home.html">Congress Tracker</a></div>
+      <nav class="navlinks">
+        <a href="home.html">Home</a>
+        <a href="bills.html">Bills</a>
+        <a href="memberprofiles.html">Member Profiles</a>
+        <a href="visualizations.html">Visualizations</a>
+        <a href="community.html">Community</a>
+        <a class="active ghost" href="login.html">Log in</a>
+        <a class="pill-link" href="signup.html">Sign up</a>
+      </nav>
+    </header>
+
+    <section class="card form-card">
+      <p class="eyebrow">Access</p>
+      <h1 style="margin:4px 0 10px">Welcome back</h1>
+      <p class="muted" style="margin-bottom:16px">Log in to continue working with your saved filters and notes.</p>
+
+      <form id="loginForm">
+        <div class="form-control">
+          <label for="email">Email</label>
+          <input id="email" name="email" type="email" placeholder="you@example.com" required />
+        </div>
+        <div class="form-control">
+          <label for="password">Password</label>
+          <input id="password" name="password" type="password" placeholder="••••••••" required />
+        </div>
+        <div class="form-control" style="flex-direction:row;align-items:center;gap:8px">
+          <input id="remember" name="remember" type="checkbox" style="width:16px;height:16px" />
+          <label for="remember" style="margin:0; font-weight:600; color:var(--muted);">Remember this device</label>
+        </div>
+        <button type="submit" style="width:100%; margin-top:6px;">Log in</button>
+      </form>
+
+      <p class="muted" style="margin-top:12px">No account yet? <a href="signup.html">Create one</a>.</p>
+      <p class="muted" style="margin-top:6px">Forgot password? <a href="#">Reset it</a>.</p>
+      <p id="loginStatus" class="muted" style="margin-top:10px"></p>
+    </section>
+  </div>
+
+  <script type="module">
+    const form = document.getElementById('loginForm');
+    const statusEl = document.getElementById('loginStatus');
+    const fb = window.CongressFirebase;
+    const sessionKey = 'ct-session-user';
+
+    function setSession(user) {
+      localStorage.setItem(sessionKey, JSON.stringify(user));
+    }
+
+    async function handleLogin(ev){
+      ev.preventDefault();
+      statusEl.textContent = 'Checking credentials...';
+      const email = (document.getElementById('email').value || '').trim().toLowerCase();
+      const password = (document.getElementById('password').value || '').trim();
+      if (!email || !password) { statusEl.textContent = 'Enter email and password.'; return; }
+      if (!fb || !fb.ready) { statusEl.textContent = 'Firebase not available.'; return; }
+      try{
+        const db = await fb.ready;
+        if (!db) { statusEl.textContent = 'Firebase not configured.'; return; }
+        const { doc, getDoc, setDoc, serverTimestamp } = fb.firestore;
+        const ref = doc(db, 'users', email);
+        const docSnap = await getDoc(ref);
+        if (!docSnap.exists()) { statusEl.textContent = 'No account found for that email.'; return; }
+        const data = docSnap.data() || {};
+        if (data.password !== password) { statusEl.textContent = 'Incorrect password.'; return; }
+        setSession({ userId: ref.id, name: data.name, email: data.email });
+        await setDoc(ref, { lastLogin: serverTimestamp() }, { merge:true });
+        statusEl.textContent = `Welcome, ${data.name || data.email}! Redirecting...`;
+        setTimeout(()=> { window.location.href = 'home.html'; }, 800);
+      }catch(err){
+        statusEl.textContent = 'Login failed: ' + (err.message || err);
+      }
+    }
+
+    form.addEventListener('submit', handleLogin);
+  </script>
+</body>
+</html>

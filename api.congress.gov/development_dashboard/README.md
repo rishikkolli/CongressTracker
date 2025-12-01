@@ -1,34 +1,38 @@
-Development Dashboard (simple static React)
-=========================================
+Congress Tracker development dashboard
+======================================
 
-This is a tiny zero-build dashboard that displays recent bills from the Congress.gov API.
+Static, no-build demo pages to explore the Congress.gov API. Open `home.html` in a browser to access the dashboards, visualizations, and community UI.
 
-Files
-- `index.html` — Single-page app using React/ReactDOM from CDN. Fetches the recent bills list and renders a table.
-- `styles.css` — Minimal styling.
- - `member_profiles/` — Small demo showing member profiles, sponsored/cosponsored legislation, and house roll-call vote lookups. Open `member_profiles/index.html`.
- - `home.html` — Landing page with links to the demos.
+What is included
+- Home landing page with quick links and auth CTAs.
+- Bills dashboard with keyword/date/status filters.
+- Member profiles explorer (current members, sponsored bills, roll call lookup).
+- Visualizations page (party mix, bill type mix, status distribution, and bill activity timeline).
+- Community page for lightweight bill discussions (backed by Firestore when configured).
+- Auth stubs: `login.html` and `signup.html` forms for basic authentication UX.
 
-How to use
+Quick start
+1) Open `home.html` directly in your browser (or serve this folder with any static file server).  
+2) Use the navigation to jump into Bills, Member Profiles, Visualizations, or Community.  
+3) Enter your own API key where applicable if you do not want to rely on the embedded development key.
 
-1. This demo uses an embedded API key (present in `bills.html`) for quick development. **DO NOT** use this pattern in production.
-2. Open `home.html` in a browser (double-click or serve it with any static file server). `home.html` is the entry point and links to the Bills dashboard and Member Profiles demo.
-
-Advanced search
-
-- Keyword: full-text search across bill fields (mapped to `q` query parameter).
-- Date range: `From` and `To` map to `fromDateTime` and `toDateTime` (the UI sends YYYY-MM-DDT00:00:00Z and YYYY-MM-DDT23:59:59Z respectively).
-- Status: filters by a `status` parameter when provided (example values shown: introduced, passed, enacted). Note: check the API docs for exact allowed values for the bill endpoint.
+Data sources
+- The pages call the Congress.gov API directly from the browser for convenience using the embedded dev key in `bills.html`, `memberprofiles.html`, and `visualizations.html`.
+- API responses are read client-side; no build tools or bundlers are required.
 
 Security note
-- The embedded API key in the dashboard is visible to anyone who can access the repo or the served files. For production use, keep keys on a server and proxy requests.
+- Keys in source are for development only. For production, proxy API calls through a server and keep secrets off the client.
 
-Notes and limitations
-- This demo uses the API key as a query parameter (`?api_key=...`). In production prefer server-side proxying to keep keys secret.
-- CORS: If the Congress.gov API blocks direct browser calls, you may need to run a small proxy (for example use `npx http-server` to serve this folder and configure a proxy) or run the dashboard from a server that can call the API.
-- This is intentionally minimal (no build system) to make it easy to run. For a production-ready app, scaffold using Vite/CRA/Next and add environment variable handling plus unit tests.
+Community feature
+- Comments are stored in `localStorage` only and are meant for demo purposes. Clearing browser storage removes them.
 
-Next steps (suggested)
-- Add sorting and paging UI.
-- Create a server-side proxy endpoint to keep API keys secret.
-- Convert to a real React project (Vite) with proper components and tests.
+Firebase (Firestore) integration
+- Add your config before loading pages (e.g. in the console or a small inline script):\
+  `window.CONGRESS_FIREBASE_CONFIG = { apiKey:'', authDomain:'', projectId:'', storageBucket:'', messagingSenderId:'', appId:'' };`
+- Pages that use Firestore: `community.html` (live comments), `bills.html` (saves your filters), `memberprofiles.html` (profile name/note), `visualizations.html` (feedback submissions).
+- Data is keyed by a local pseudo-user id stored in `localStorage`. Replace with real auth for production.
+
+Suggested next steps
+- Replace the embedded key with environment-driven config and a server proxy.
+- Convert to a real React/Vite project with routing, state management, and tests.
+- Connect the Community page to a backend for real accounts, moderation, and persistence.

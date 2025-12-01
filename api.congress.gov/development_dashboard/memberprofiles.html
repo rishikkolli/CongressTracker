@@ -5,11 +5,12 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Congress Member Profiles</title>
   <link rel="stylesheet" href="styles.css" />
+  <script type="module" src="firebase-init.js"></script>
   <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
   <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
   <style>
     /* Mobile/native-like card UI overrides */
-    body{background:#f3f4f6;color:#0f172a;font-family:Inter,Segoe UI,Arial,sans-serif;margin:0;padding:12px}
+    body{background:var(--page-bg);color:var(--ink);font-family:var(--font-sans);margin:0;padding:0}
     .screen{max-width:900px;margin:12px auto}
     .topbar{display:flex;align-items:center;gap:12px;padding:12px 16px;background:#fff;border-radius:12px;box-shadow:0 6px 18px rgba(2,6,23,0.08);}
     .title{font-weight:600;font-size:18px}
@@ -29,7 +30,22 @@
   </style>
 </head>
 <body>
-  <div id="root"></div>
+  <div class="page-shell">
+    <header class="topnav">
+      <div class="brand"><a href="home.html">Congress Tracker</a></div>
+      <nav class="navlinks">
+        <a href="home.html">Home</a>
+        <a href="bills.html">Bills</a>
+        <a class="active" href="memberprofiles.html">Member Profiles</a>
+        <a href="visualizations.html">Visualizations</a>
+        <a href="community.html">Community</a>
+        <a class="ghost" href="login.html">Log in</a>
+        <a class="pill-link" href="signup.html">Sign up</a>
+      </nav>
+    </header>
+
+    <div id="root"></div>
+  </div>
 
   <script>
   const API_KEY = 'DURgYILGKmTApNBt7Rs9Jimet4ksqPPeK9UP0RWm'; // development-only
@@ -37,6 +53,8 @@
 
   const e = React.createElement;
   const {useState,useEffect,useMemo} = React;
+  const firebase = window.CongressFirebase;
+  const userId = firebase?.getUserId ? firebase.getUserId() : null;
 
   const toArray = (x) => Array.isArray(x) ? x : (x ? [x] : []);
   const safeLower = (s) => (typeof s === 'string' ? s.toLowerCase() : '');
@@ -46,6 +64,9 @@
     const [q,setQ] = useState('');
     const [stateFilter,setStateFilter] = useState('All');
     const [partyFilter,setPartyFilter] = useState('All');
+    const [displayName, setDisplayName] = useState('');
+    const [profileNote, setProfileNote] = useState('');
+    const [profileStatus, setProfileStatus] = useState('');
 
     const [sel,setSel] = useState(null);
     const [profile,setProfile] = useState(null);
@@ -64,6 +85,44 @@
         })
         .catch(()=> setLoadingMembers(false));
     },[]);
+
+    useEffect(()=> {
+      if (!firebase || !firebase.ready || !userId) return;
+      firebase.ready.then(async db => {
+        if (!db) { setProfileStatus('Add Firebase config (window.CONGRESS_FIREBASE_CONFIG) to sync your profile.'); return; }
+        try {
+          const { doc, getDoc } = firebase.firestore;
+          const snap = await getDoc(doc(db, 'profiles', userId));
+          if (snap.exists()) {
+            const data = snap.data() || {};
+            setDisplayName(data.displayName || '');
+            setProfileNote(data.profileNote || '');
+            setProfileStatus('Profile loaded from Firestore.');
+          } else {
+            setProfileStatus('Save your profile to sync across pages.');
+          }
+        } catch (err) {
+          setProfileStatus('Could not load profile: ' + (err.message || err));
+        }
+      });
+    }, [firebase, userId]);
+
+    async function saveProfilePrefs(){
+      if (!firebase || !firebase.ready || !userId) { setProfileStatus('Firebase not configured.'); return; }
+      try {
+        const db = await firebase.ready;
+        if (!db) { setProfileStatus('Provide Firebase config to enable saving.'); return; }
+        const { doc, setDoc, serverTimestamp } = firebase.firestore;
+        await setDoc(doc(db, 'profiles', userId), {
+          displayName,
+          profileNote,
+          updatedAt: serverTimestamp()
+        }, { merge:true });
+        setProfileStatus('Profile saved to Firestore.');
+      } catch (err) {
+        setProfileStatus('Save failed: ' + (err.message || err));
+      }
+    }
 
     // Build option lists once members load
     const stateOptions = useMemo(()=>{
@@ -108,53 +167,47 @@
         .catch(()=> setLoadingProfile(false));
     }
 
-    function loadBillVotes(b){
+    async function loadBillVotes(b){
       setVoteHtml('Loading votes...');
-      const rawUrl = (b.url || '').replace('?format=json','');
-      const billUrl = `${rawUrl}?format=json&api_key=${API_KEY}`;
+      try {
+        const billUrl = b.url
+          ? `${(b.url || '').replace('?format=json','')}?format=json&api_key=${API_KEY}`
+          : `${API_ROOT}/bill/${b.congress || b.congressNumber}/${(b.type||'').toLowerCase()}/${b.number}?format=json&api_key=${API_KEY}`;
 
-      fetch(billUrl)
-        .then(r=>r.json())
-        .then(data=>{
-          const bill = data.bill;
-          if(!bill || !bill.actions){ setVoteHtml('No actions found'); return; }
+        const billRes = await fetch(billUrl);
+        const data = await billRes.json();
+        const bill = data.bill || {};
+        const actions = toArray(bill.actions?.item || bill.actions || []);
+        if (actions.length === 0){ setVoteHtml('No actions found'); return; }
 
-          let actions = [];
-          if (Array.isArray(bill.actions)) actions = bill.actions;
-          else if (Array.isArray(bill.actions.item)) actions = bill.actions.item;
-          else if (bill.actions.item) actions = toArray(bill.actions.item);
+        const recorded = [];
+        actions.forEach(act=>{
+          const rvContainer = act.recordedVotes || act.recordedVote;
+          if (!rvContainer) return;
+          const votes = rvContainer.recordedVote ? toArray(rvContainer.recordedVote)
+                       : (Array.isArray(rvContainer) ? rvContainer : toArray(rvContainer));
+          votes.forEach(v => recorded.push(v));
+        });
 
-          if (actions.length === 0){ setVoteHtml('No actions found'); return; }
+        if (recorded.length === 0){ setVoteHtml('No recorded votes on bill actions'); return; }
 
-          const recorded = [];
-          actions.forEach(act=>{
-            const rvContainer = act.recordedVotes;
-            if (!rvContainer) return;
-            const votes = rvContainer.recordedVote ? toArray(rvContainer.recordedVote)
-                         : (Array.isArray(rvContainer) ? rvContainer : []);
-            votes.forEach(v => recorded.push(v));
-          });
+        const voteMeta = recorded.find(rv => safeLower(rv.chamber||'').includes('house')) || recorded[0];
+        const congress = voteMeta.congress || bill.congress || b.congress;
+        const session = voteMeta.sessionNumber || voteMeta.session || 1;
+        const roll = voteMeta.rollNumber;
+        const chamber = safeLower(voteMeta.chamber||'').includes('senate') ? 'senate' : 'house';
+        if (!congress || !session || !roll){ setVoteHtml('Missing roll call identifiers for vote lookup'); return; }
 
-          if (recorded.length === 0){ setVoteHtml('No recorded votes on bill actions'); return; }
-
-          const house = recorded.find(rv => safeLower(rv.chamber||'').includes('house')) || recorded[0];
-          const congress = house.congress || bill.congress || b.congress;
-          const session = house.sessionNumber || house.session || 1;
-          const roll = house.rollNumber;
-          if (!congress || !session || !roll){ setVoteHtml('Missing roll call identifiers for vote lookup'); return; }
-
-          const membersUrl = `${API_ROOT}/house-vote/${congress}/${session}/${roll}/members?format=json&api_key=${API_KEY}`;
-          fetch(membersUrl)
-            .then(r=>r.json())
-            .then(mdata=>{
-              const container = (mdata.houseRollCallMemberVotes && mdata.houseRollCallMemberVotes[0]) || {};
-              const results = container.results || [];
-              const mv = results.find(rr => rr.bioguideID && sel && rr.bioguideID.toUpperCase() === sel.toUpperCase());
-              setVoteHtml(mv ? ('Member vote: ' + (mv.voteCast || '')) : 'Member vote not found in roll member results');
-            })
-            .catch(()=> setVoteHtml('Error loading member votes'));
-        })
-        .catch(()=> setVoteHtml('Error loading bill'));
+        const membersUrl = `${API_ROOT}/${chamber}-vote/${congress}/${session}/${roll}/members?format=json&api_key=${API_KEY}`;
+        const mres = await fetch(membersUrl);
+        const mdata = await mres.json();
+        const container = (mdata.houseRollCallMemberVotes && mdata.houseRollCallMemberVotes[0]) || mdata.senateRollCallVotes || {};
+        const results = container.results || [];
+        const mv = results.find(rr => rr.bioguideID && sel && rr.bioguideID.toUpperCase() === sel.toUpperCase());
+        setVoteHtml(mv ? ('Member vote: ' + (mv.voteCast || '')) : 'Member vote not found in roll member results');
+      } catch (err) {
+        setVoteHtml('Error loading votes');
+      }
     }
 
     // Right-side content
@@ -194,6 +247,21 @@
       e('div',{className:'topbar card'},
         e('div',{className:'title'}, 'Congress Member Profiles'),
         e('div',{style:{marginLeft:'auto'}}, e('a',{href:'home.html'}, 'Home'))
+      ),
+      e('div',{className:'card', style:{marginTop:'12px', marginBottom:'12px'}},
+        e('div',{className:'title', style:{marginBottom:'6px'}}, 'Your profile'),
+        e('p',{className:'muted', style:{marginBottom:'10px'}}, profileStatus || 'Sync your name and a quick note to keep context across pages.'),
+        e('div',{className:'filters', style:{gridTemplateColumns:'1fr 1fr'}},
+          e('div',{},
+            e('label',{}, 'Display name'),
+            e('input',{className:'input', value:displayName, onChange:ev=>setDisplayName(ev.target.value), placeholder:'Analyst Jane'})
+          ),
+          e('div',{},
+            e('label',{}, 'Profile note'),
+            e('input',{className:'input', value:profileNote, onChange:ev=>setProfileNote(ev.target.value), placeholder:'Focus: infrastructure & appropriations'})
+          )
+        ),
+        e('button',{className:'btn small', onClick:saveProfilePrefs, style:{marginTop:'10px'}}, 'Save profile to Firestore')
       ),
       e('div',{className:'layout'},
         e('div',{className:'left'},
